@@ -22,7 +22,9 @@ ENV PYTHONUNBUFFERED=1 \
 ENV ZIP_CACHE_PATH=${ZOPE_HOME}/var
 
 # Install build dependencies (including passwd for user management)
-RUN apt-get update && \
+# The egress proxy only allows HTTPS, switch the apt sources shipped by the base image to it
+RUN sed -i 's|http://|https://|g' /etc/apt/sources.list.d/*.sources && \
+    apt-get update && \
     apt-get install -y --no-install-recommends \
     build-essential \
     ca-certificates \
@@ -80,7 +82,9 @@ ENV PYTHONUNBUFFERED=1 \
 ENV ZIP_CACHE_PATH=${ZOPE_HOME}/var
 
 # Install runtime dependencies (including passwd for user management)
-RUN apt-get update && \
+# The egress proxy only allows HTTPS, switch the apt sources shipped by the base image to it
+RUN sed -i 's|http://|https://|g' /etc/apt/sources.list.d/*.sources && \
+    apt-get update && \
     apt-get install -y --no-install-recommends \
     cron \
     curl \
