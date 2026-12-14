@@ -59,6 +59,13 @@ setup_admin_user() {
         return 0
     fi
 
+    # Zope reads inituser from its instance home only: with a read-only root
+    # filesystem it cannot be written there
+    if [ -n "${ZOPE_ADMIN_PASSWORD:-}" ] && [ ! -w "$ZOPE_HOME" ]; then
+        error "$ZOPE_HOME is not writable (read-only root filesystem): not creating the initial admin user"
+        return 0
+    fi
+
     # There is no default password: without ZOPE_ADMIN_PASSWORD no initial admin user is created # betterleaks:allow (reads the variable, no literal)
     if [ -z "${ZOPE_ADMIN_PASSWORD:-}" ]; then
         log "ZOPE_ADMIN_PASSWORD is not set. Not creating an initial admin user."
@@ -99,6 +106,11 @@ setup_zodb() {
     local zeo_blob_cache_line=""
     if [ -n "$ZEO_CLIENT_BLOB_CACHE_SIZE" ]; then
         zeo_blob_cache_line="        blob-cache-size $ZEO_CLIENT_BLOB_CACHE_SIZE"
+    fi
+
+    if [ ! -w "$ZOPE_HOME/etc" ]; then
+        error "$ZOPE_HOME/etc is not writable: with a read-only root filesystem, mount a writable copy of the image's $ZOPE_HOME/etc there (e.g. an emptyDir filled by an init container: cp -R $ZOPE_HOME/etc/. <dir>/)"
+        exit 1
     fi
 
     log "Generating ZODB configuration at $zodb_conf"
