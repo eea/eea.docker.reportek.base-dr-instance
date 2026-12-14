@@ -115,6 +115,25 @@ The image uses volumes for persistent data:
 - `zope-data`: Zope var directory (Data.fs, logs, etc.)
 - `redis-data`: Redis cache data
 
+### Read-only root filesystem
+
+The image runs with a read-only root filesystem (`docker run --read-only`,
+Kubernetes `readOnlyRootFilesystem: true`) when these are writable:
+
+- `/opt/zope/etc`: the entrypoint generates `zodb.conf` and fills `zope.conf`
+  and `zope.ini` from the environment at every start. Mount a writable copy of
+  the image's directory there, e.g. an emptyDir filled by an init container
+  running `cp -R /opt/zope/etc/. <dir>/` with this image.
+- `/opt/zope/var`: Zope's clienthome (its pid file, the ZEO client's blob
+  cache, the zip cache).
+- `/tmp`.
+
+The translations' `.mo` files and the mime types cache are written at build
+(`/opt/zope/bin/precompile-caches.py`; images that install more packages run it
+again). With `ZOPE_ADMIN_PASSWORD` set, the entrypoint cannot write
+`/opt/zope/inituser` (Zope reads it from there only): it logs an error and
+creates no admin user.
+
 ### Backup Data
 
 ```bash

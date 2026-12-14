@@ -53,6 +53,12 @@ RUN uv pip install --python=$ZOPE_HOME/bin/python \
     sed -i 's|></link>|/>|g' \
         $ZOPE_HOME/lib/python3.12/site-packages/pas/plugins/ldap/zmi/manage_plugin.pt
 
+# Write now what Zope would write into site-packages at startup (the .mo files
+# of the translations, the mime types cache), for a read-only root filesystem.
+# Images that install more packages run it again after their install.
+COPY src/precompile-caches.py $ZOPE_HOME/bin/
+RUN $ZOPE_HOME/bin/python $ZOPE_HOME/bin/precompile-caches.py
+
 # Create directory structure
 RUN mkdir -p $ZOPE_HOME/etc \
     $ZOPE_HOME/var/filestorage \
