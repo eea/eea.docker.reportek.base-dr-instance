@@ -21,19 +21,15 @@ ENV PYTHONUNBUFFERED=1 \
 
 ENV ZIP_CACHE_PATH=${ZOPE_HOME}/var
 
-# Install build dependencies (including passwd for user management)
+# Build dependencies: python-ldap is compiled from source
 # The egress proxy only allows HTTPS, switch the apt sources shipped by the base image to it
 RUN sed -i 's|http://|https://|g' /etc/apt/sources.list.d/*.sources && \
     apt-get update && \
     apt-get install -y --no-install-recommends \
     build-essential \
     ca-certificates \
-    curl \
-    git \
     libldap2-dev \
-    libmagic1 \
     libsasl2-dev \
-    wget \
     zlib1g-dev && \
     rm -rf /var/lib/apt/lists/*
 
@@ -87,26 +83,22 @@ ENV PYTHONUNBUFFERED=1 \
 
 ENV ZIP_CACHE_PATH=${ZOPE_HOME}/var
 
-# Install runtime dependencies (including passwd for user management)
+# Runtime dependencies: only the libraries python-ldap links against. Nothing
+# else is installed: no curl, wget, git, cron, gosu, procps, and no document
+# tools (conversions are done by the local-converters service).
 # The egress proxy only allows HTTPS, switch the apt sources shipped by the base image to it
 RUN sed -i 's|http://|https://|g' /etc/apt/sources.list.d/*.sources && \
     apt-get update && \
     apt-get install -y --no-install-recommends \
-    cron \
-    curl \
-    git \
-    gosu \
     libldap2 \
-    libmagic1 \
-    libsasl2-2 \
-    poppler-utils \
-    procps \
-    wv && \
+    libsasl2-2 && \
     rm -rf /var/lib/apt/lists/*
 
-# Create user after installing passwd package
-RUN groupadd -g ${ZOPE_GID} zope-www && \
-    useradd -g ${ZOPE_GID} -u ${ZOPE_UID} -m -s /bin/bash zope-www
+# The Zope user, written directly so that the passwd package (useradd) is not needed
+RUN echo "zope-www:x:${ZOPE_GID}:" >> /etc/group && \
+    echo "zope-www:x:${ZOPE_UID}:${ZOPE_GID}::/home/zope-www:/bin/bash" >> /etc/passwd && \
+    mkdir -p /home/zope-www && \
+    chown ${ZOPE_UID}:${ZOPE_GID} /home/zope-www
 
 # Configure OpenLDAP
 RUN mkdir -p /etc/ldap && \
@@ -127,8 +119,9 @@ ENV zope_i18n_compile_mo_files=true \
 WORKDIR $ZOPE_HOME
 EXPOSE 8080
 
+# Python, as the image has no netcat (Kubernetes uses its own probes)
 HEALTHCHECK --interval=1m --timeout=5s --start-period=1m \
-    CMD nc -z -w5 127.0.0.1 8080 || exit 1
+    CMD ["/opt/zope/bin/python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8080), 5).close()"]
 
 ENTRYPOINT ["/docker-entrypoint.sh"]
 CMD ["start"]
