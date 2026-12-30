@@ -6,6 +6,7 @@
 # - the container has to start and keep running
 # - GET / answers (Zope is serving, so the ZCML and the ZODB setup are fine)
 # - Products.Reportek can be imported
+# - python-ldap can be imported (its shared libraries are there)
 # - every name==version pin in the given requirements files is what is installed in the image
 set -euo pipefail
 
@@ -65,6 +66,10 @@ echo "ok: GET / answered $code"
 version=$(docker exec "$name" "$PYTHON" -c "import importlib.metadata as m, Products.Reportek; print(m.version('Products.Reportek'))") \
   || fail "Products.Reportek cannot be imported"
 echo "ok: Products.Reportek $version imports"
+
+# python-ldap's C extension: its shared libraries (libldap, libsasl2) are installed by apt
+docker exec "$name" "$PYTHON" -c "import ldap" || fail "python-ldap cannot be imported (missing shared library?)"
+echo "ok: python-ldap imports"
 
 for reqs in "$@"; do
   docker exec -i "$name" "$PYTHON" -c "

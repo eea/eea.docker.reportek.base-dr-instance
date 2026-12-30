@@ -14,6 +14,16 @@ ZOPE_GID=${ZOPE_GID:-1000}
 # Helper Functions
 # ============================================================================
 
+# Run a command as the Zope user when started as root (setpriv is part of
+# util-linux, in the base image). Unlike gosu, setpriv leaves HOME alone.
+run_as_zope() {
+    HOME=/home/zope-www setpriv --reuid="$ZOPE_UID" --regid="$ZOPE_GID" --clear-groups "$@"
+}
+
+as_zope() {
+    HOME=/home/zope-www exec setpriv --reuid="$ZOPE_UID" --regid="$ZOPE_GID" --clear-groups "$@"
+}
+
 log() {
     echo "[$(date +'%Y-%m-%d %H:%M:%S')] $*"
 }
@@ -29,21 +39,12 @@ error() {
 setup_permissions() {
     log "Setting up permissions for UID:GID = $ZOPE_UID:$ZOPE_GID"
 
-    # Only attempt to modify users and chown if running as root
+    # Only chown if running as root. Commands then run as ZOPE_UID:ZOPE_GID
+    # (setpriv), so the zope-www entry in /etc/passwd needn't match them
     if [ "$(id -u)" = "0" ]; then
-        # Update user/group IDs if needed
-        if [ "$(id -u $ZOPE_USER)" != "$ZOPE_UID" ]; then
-            usermod -u $ZOPE_UID $ZOPE_USER 2>/dev/null || true
-        fi
-
-        if [ "$(id -g $ZOPE_USER)" != "$ZOPE_GID" ]; then
-            groupmod -g $ZOPE_GID zope-www 2>/dev/null || true
-        fi
-
-        # Ensure proper ownership of var directory
         chown -R $ZOPE_UID:$ZOPE_GID $ZOPE_HOME/var
     else
-        log "Running as non-root user. Skipping usermod and chown."
+        log "Running as non-root user. Skipping chown."
     fi
 }
 
@@ -218,7 +219,7 @@ main() {
         start|fg)
             log "Starting Zope instance"
             if [ "$(id -u)" = "0" ]; then
-                exec gosu $ZOPE_USER $ZOPE_HOME/bin/runwsgi $ZOPE_HOME/etc/zope.ini
+                as_zope $ZOPE_HOME/bin/runwsgi $ZOPE_HOME/etc/zope.ini
             else
                 exec $ZOPE_HOME/bin/runwsgi $ZOPE_HOME/etc/zope.ini
             fi
@@ -227,7 +228,7 @@ main() {
         console)
             log "Starting Zope console"
             if [ "$(id -u)" = "0" ]; then
-                exec gosu $ZOPE_USER $ZOPE_HOME/bin/zconsole debug $ZOPE_HOME/etc/zope.conf "$@"
+                as_zope $ZOPE_HOME/bin/zconsole debug $ZOPE_HOME/etc/zope.conf "$@"
             else
                 exec $ZOPE_HOME/bin/zconsole debug $ZOPE_HOME/etc/zope.conf "$@"
             fi
@@ -236,7 +237,7 @@ main() {
         debug)
             log "Starting Zope in debug mode"
             if [ "$(id -u)" = "0" ]; then
-                exec gosu $ZOPE_USER $ZOPE_HOME/bin/zconsole debug $ZOPE_HOME/etc/zope.conf "$@"
+                as_zope $ZOPE_HOME/bin/zconsole debug $ZOPE_HOME/etc/zope.conf "$@"
             else
                 exec $ZOPE_HOME/bin/zconsole debug $ZOPE_HOME/etc/zope.conf "$@"
             fi
@@ -245,7 +246,7 @@ main() {
         adduser)
             log "Adding Zope user"
             if [ "$(id -u)" = "0" ]; then
-                exec gosu $ZOPE_USER $ZOPE_HOME/bin/addzopeuser "$@"
+                as_zope $ZOPE_HOME/bin/addzopeuser "$@"
             else
                 exec $ZOPE_HOME/bin/addzopeuser "$@"
             fi
@@ -276,7 +277,7 @@ main() {
                 echo "                                                             "
 
                 if [ "$(id -u)" = "0" ]; then
-                    gosu $ZOPE_USER $ZOPE_HOME/bin/zope-testrunner --test-path $ZOPE_HOME/src/$i -v -vv -s $i || true
+                    run_as_zope $ZOPE_HOME/bin/zope-testrunner --test-path $ZOPE_HOME/src/$i -v -vv -s $i || true
                 else
                     $ZOPE_HOME/bin/zope-testrunner --test-path $ZOPE_HOME/src/$i -v -vv -s $i || true
                 fi
@@ -288,8 +289,8 @@ main() {
             log "Running coverage tracking exclusively over $TARGET_PKG"
             cd $ZOPE_HOME/src/$TARGET_PKG
             if [ "$(id -u)" = "0" ]; then
-                gosu $ZOPE_USER $ZOPE_HOME/bin/coverage run $ZOPE_HOME/bin/zope-testrunner --test-path $(pwd) -v -vv -s $TARGET_PKG --xml=$(pwd)
-                gosu $ZOPE_USER $ZOPE_HOME/bin/coverage xml -i --include="*/$TARGET_PKG/*"
+                run_as_zope $ZOPE_HOME/bin/coverage run $ZOPE_HOME/bin/zope-testrunner --test-path $(pwd) -v -vv -s $TARGET_PKG --xml=$(pwd)
+                run_as_zope $ZOPE_HOME/bin/coverage xml -i --include="*/$TARGET_PKG/*"
             else
                 $ZOPE_HOME/bin/coverage run $ZOPE_HOME/bin/zope-testrunner --test-path $(pwd) -v -vv -s $TARGET_PKG --xml=$(pwd)
                 $ZOPE_HOME/bin/coverage xml -i --include="*/$TARGET_PKG/*"
@@ -300,7 +301,7 @@ main() {
         zopepy|python)
             log "Starting Python interpreter"
             if [ "$(id -u)" = "0" ]; then
-                exec gosu $ZOPE_USER $ZOPE_HOME/bin/python "$@"
+                as_zope $ZOPE_HOME/bin/python "$@"
             else
                 exec $ZOPE_HOME/bin/python "$@"
             fi
@@ -309,7 +310,7 @@ main() {
         shell|bash)
             log "Starting bash shell as $ZOPE_USER"
             if [ "$(id -u)" = "0" ]; then
-                exec gosu $ZOPE_USER /bin/bash "$@"
+                as_zope /bin/bash "$@"
             else
                 exec /bin/bash "$@"
             fi
@@ -354,14 +355,14 @@ EOF
             if [ -n "$command" ]; then
                 log "Running custom command: $command $*"
                 if [ "$(id -u)" = "0" ]; then
-                    exec gosu $ZOPE_USER "$command" "$@"
+                    as_zope "$command" "$@"
                 else
                     exec "$command" "$@"
                 fi
             else
                 log "No command specified, starting Zope"
                 if [ "$(id -u)" = "0" ]; then
-                    exec gosu $ZOPE_USER $ZOPE_HOME/bin/runwsgi $ZOPE_HOME/etc/zope.ini
+                    as_zope $ZOPE_HOME/bin/runwsgi $ZOPE_HOME/etc/zope.ini
                 else
                     exec $ZOPE_HOME/bin/runwsgi $ZOPE_HOME/etc/zope.ini
                 fi
